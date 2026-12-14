@@ -9,7 +9,7 @@ at both tiers.
 ```sh
 git clone https://github.com/kubevela/skills.git
 mkdir -p ~/.gemini/skills
-for s in kubevela-developer kubevela-sre kubevela-platform-engineer kubevela-defkit-author; do
+for s in kubevela-application-developer kubevela-sre kubevela-platform-engineer kubevela-defkit-author; do
   ln -sfn "$PWD/skills/$s" ~/.gemini/skills/$s
 done
 ```

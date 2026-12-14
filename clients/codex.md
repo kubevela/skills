@@ -9,7 +9,7 @@ some guides; do not rely on it.
 ```sh
 git clone https://github.com/kubevela/skills.git
 mkdir -p ~/.agents/skills
-for s in kubevela-developer kubevela-sre kubevela-platform-engineer kubevela-defkit-author; do
+for s in kubevela-application-developer kubevela-sre kubevela-platform-engineer kubevela-defkit-author; do
   ln -sfn "$PWD/skills/$s" ~/.agents/skills/$s
 done
 ```

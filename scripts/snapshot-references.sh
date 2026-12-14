@@ -6,7 +6,7 @@
 #   e.g. scripts/snapshot-references.sh ../kubevela v1.11.0
 #
 # Produces:
-#   kubevela-developer/references/application-shape.md        Application spec and status
+#   kubevela-application-developer/references/application-shape.md        Application spec and status
 #   kubevela-sre/references/status-shapes.md                   Application and ApplicationRevision status,
 #                                                              ResourceTracker and Workflow spec
 #   kubevela-platform-engineer/references/definition-shapes.md The five definition CRDs and DefinitionRevision
@@ -24,8 +24,8 @@ for f in applications applicationrevisions componentdefinitions traitdefinitions
 done
 src="kubevela $tag (charts/vela-core/crds)"
 gen=(python3 "$here/scripts/snapshot_crd_shape.py" --source "$src")
-mkdir -p "$here/kubevela-developer/references" "$here/kubevela-sre/references" "$here/kubevela-platform-engineer/references"
-"${gen[@]}" --max-depth 4 "$tmp/applications.yaml" > "$here/kubevela-developer/references/application-shape.md"
+mkdir -p "$here/kubevela-application-developer/references" "$here/kubevela-sre/references" "$here/kubevela-platform-engineer/references"
+"${gen[@]}" --max-depth 4 "$tmp/applications.yaml" > "$here/kubevela-application-developer/references/application-shape.md"
 "${gen[@]}" --max-depth 4 --only status "$tmp/applications.yaml" "$tmp/applicationrevisions.yaml" > "$here/kubevela-sre/references/status-shapes.md"
 "${gen[@]}" --no-header --max-depth 3 --only spec "$tmp/resourcetrackers.yaml" "$tmp/workflows.yaml" >> "$here/kubevela-sre/references/status-shapes.md"
 "${gen[@]}" --max-depth 5 "$tmp/componentdefinitions.yaml" "$tmp/traitdefinitions.yaml" "$tmp/policydefinitions.yaml" "$tmp/workflowstepdefinitions.yaml" "$tmp/definitionrevisions.yaml" > "$here/kubevela-platform-engineer/references/definition-shapes.md"

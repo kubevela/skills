@@ -48,14 +48,31 @@ wrong: report it and do not use it.
 
 ## Access policy
 
-Same as the SRE skill, restated here so this file is complete on its own:
+Quoted from the SRE skill so this file is complete on its own:
 
-1. Prefer vela for anything `explain_application` listed as managed.
-2. Read-only cross-checks through this server are allowed when vela's evidence is
-   unavailable, stale or contradicted. Keep them to the namespace and objects in the
-   handles, and record the fallback and its reason in the report.
-3. Never mutate through this server.
-4. Read-only is not safe-to-disclose. Do not quote secret values or customer data.
+1. **Prefer vela for Application-aware reads.** Resources listed by `explain_application`
+   are read through `get_managed_resource`. Conditions on provisioner-owned resources
+   (ACK, Config Connector, Crossplane, and other custom resources that write standard
+   conditions) are read and interpreted through
+   `diagnose_application`, which is the canonical provider-condition read; use
+   `get_managed_resource` for the raw object when you need a field the diagnosis does
+   not quote.
+2. **Scoped Kubernetes cross-checks are allowed when vela's evidence is unavailable,
+   stale or contradicted.** Read-only, limited to the namespace and objects in the
+   handles, and recorded in your report as a fallback with the reason. One recorded
+   exception: to establish endpoint provenance when `diagnose_application` is
+   unavailable, you may read the provisioner controller's Deployment in whichever
+   namespace it runs, found by label as the CLI fallback describes, and nothing else
+   there. Record that read and its namespace in the report as a fallback.
+3. **Never mutate through the Kubernetes server.** The reference configuration runs it in
+   true read-only mode, not merely non-destructive. If a write tool is present, the setup
+   is wrong; say so and do not use it.
+4. **Human approval gates stay with humans.** Never call `resume_workflow`,
+   `suspend_workflow` or `terminate_workflow`, whether or not the user asks. Provide the
+   command for a person to run.
+5. **Read-only is not safe-to-disclose.** Secrets, credentials in environment variables,
+   customer data in logs and sensitive annotations may come back from a read. Do not quote
+   them. Summarise that they exist, and redact values in anything you write.
 
 ## Tools by intent
 

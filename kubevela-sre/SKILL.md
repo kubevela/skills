@@ -4,7 +4,7 @@ description: Investigate incidents on KubeVela Applications using the vela MCP t
 license: Apache-2.0
 metadata:
   version: "0.2.0"
-  kubevela: ">=1.11"
+  kubevela: ">=1.12"
   kep: design/vela-cli/kep-vela-mcp.md
 ---
 
@@ -24,7 +24,8 @@ evaluation rules. Where a document seems to say otherwise, this section wins.
 
 1. **Prefer vela for Application-aware reads.** Resources listed by `explain_application`
    are read through `get_managed_resource`. Conditions on provisioner-owned resources
-   (ACK, Config Connector, Crossplane) are read and interpreted through
+   (ACK, Config Connector, Crossplane, and other custom resources that write standard
+   conditions) are read and interpreted through
    `diagnose_application`, which is the canonical provider-condition read; use
    `get_managed_resource` for the raw object when you need a field the diagnosis does
    not quote.
@@ -54,7 +55,7 @@ and record the source in the report when a claim depends on it.
 |---|---|---|---|
 | Application status and workflow step phases | `kubectl explain application.status --recursive`; the live object via `get_application` or `kubectl get application <n> -o yaml` | `charts/vela-core/crds/` in kubevela/kubevela at the tag from `get_platform_info` | `references/status-shapes.md` |
 | ApplicationRevision status | `kubectl explain applicationrevision.status --recursive`; the live object via `kubectl get applicationrevision <n>-v<N> -n <ns> -o yaml` | same | `references/status-shapes.md` |
-| Phase and condition values, not just field names | the constants in kubevela/kubevela at that tag: `apis/core.oam.dev/common/types.go` for Application phases, `api/v1alpha1/types.go` in kubevela/workflow for step phases; the live object for what is observed now | same | the values quoted in `references/status-shapes.md` descriptions, where the CRD lists them |
+| Phase and condition values, not just field names | the constants in kubevela/kubevela at that tag: `apis/core.oam.dev/common/types.go` for Application phases, `api/v1alpha1/types.go` in kubevela/workflow for step phases; the live object for what is observed now | same | none; the snapshot types these phases as strings and lists only source phases |
 | ResourceTracker and Workflow spec | `kubectl explain resourcetracker.spec --recursive`, `kubectl explain workflow --recursive` (Workflow declares `steps` and `mode` at the top level, not under `spec`) | same | `references/status-shapes.md` |
 | Provider and operator resource conditions (ACK, Config Connector, Crossplane, Terraform, others) | `diagnose_application` for the live conditions interpreted by the owning family's conventions, with its evidence and endpoint provenance; `kubectl explain <kind>.status` on the cluster that runs them; the raw live object through `get_managed_resource` | the provider's CRDs at its installed version | none |
 | Telemetry labels and tag names | one probe query against the observability server | the server appendix's identity mapping | `servers/grafana.md`, `servers/datadog.md` |
@@ -67,7 +68,10 @@ unreachable, report the gap under contradicting or missing evidence.
 ## Preflight, once per session
 
 Call `get_platform_info` and record: vela-core and CLI versions, Kubernetes version per
-cluster, feature gates, any version-skew warning, and the identity you are acting as.
+cluster, feature gates, any version-skew warning, and whether cluster-gateway forwards
+your identity to other clusters (`clusterGateway.identityPenetration`, with any identity
+warning). The server does not report who you are; it acts as the identity `vela mcp`
+was started with, or `--as` when set.
 Confirm the cluster and namespaces in scope with the user. Every report names these.
 
 When the incident involves a cloud resource, call `get_platform_info` again with
@@ -81,9 +85,11 @@ than assuming the cloud.
 
 ## Sequence
 
-1. **Explain first.** Call `explain_application` for the affected Application. Read the
-   root candidates, the impact list, the blocked workflow step, whether traffic changed,
-   the `evidence` list and the `unknowns` list. Take the **handles** block:
+1. **Explain first.** Call `explain_application` for the affected Application. Read
+   `findings` (ordered error, warning, info), each component's resources and their health,
+   `workflow` with its failed and suspended steps and next command, `events`, the
+   `evidence` list and the `unknowns` list. The server does not elect a root cause or
+   report traffic state; you reason from the findings. Take the **handles** block:
    `clusters`, `namespace`, `application`, `pods`, `labels`, `labelSelector`,
    `componentLabels`, `metricLabels`, `revision`, `appliedAt` and `window` (`from`, `to`,
    and the `basis` it was computed from). From here on every query uses them verbatim.
@@ -94,17 +100,19 @@ than assuming the cloud.
    names), and confirm with one probe query. A trace service cannot be derived from the
    handles: use one only when the appendix's probe found spans for it, and otherwise
    report traces unavailable. When `clusters` or `pods` list more than one value, query
-   every value, never just the first. In the CLI-assisted profile there are no emitted
+   every value, never just the first. `pods` stops at 50 and says so in a note, and
+   `get_logs` reads at most five pods per call, so pass `pod` for the rest. In the CLI-assisted profile there are no emitted
    `evidence`, `unknowns` or `handles`. Derive `clusters`, `namespace`, `application`,
    `revision` and `appliedAt` from `vela status <name> -n <ns> --tree --detail` and
    `vela revision list <name> -n <ns>`, and `pods` from `vela status <name> -n <ns> --pod`,
    which is the only status view that lists them; if `--pod` returns nothing, report the
    `pods` handle unavailable. Rebuild the label handles the way the server does: `labels`
-   is `app.oam.dev/name=<application>` and `app.oam.dev/namespace=<namespace>`,
-   `labelSelector` is those pairs in selector syntax,
-   `componentLabels[<component>]` adds `app.oam.dev/component=<component>`, and
-   `metricLabels` are the same pairs with every character other than letters, digits and
-   `_` in the key replaced by `_`.
+   is `app.oam.dev/name=<application>` only, since the namespace label is not stamped on
+   pods, so always scope by the `namespace` handle as well; `labelSelector` is that pair
+   in selector syntax; `componentLabels[<component>]` adds
+   `app.oam.dev/component=<component>`, and a component without an entry has no safe
+   selector, so report it; `metricLabels` are the same pairs with every character other
+   than letters, digits and `_` in the key replaced by `_`.
    Take `window` from the alert's first trigger time and the revision's apply time, and
    the trace service and log selector from the backend appendix; where it does not give
    one, report it unavailable rather than inventing it. Your report says the handles were assembled by hand. When an alert
@@ -112,14 +120,19 @@ than assuming the cloud.
 2. **Let the evidence choose the branch.** The root candidates decide what to query next.
    Pods that never scheduled call for scheduler events, not traces that cannot exist. A
    provider condition on a managed cloud resource calls for that resource's status, not
-   HTTP metrics: call `diagnose_application` (vela-core 1.12 and later; on older servers
-   use the CLI row below). It reads each provisioner-owned resource's live conditions and
+   HTTP metrics: call `diagnose_application` (served by `vela mcp` from vela 1.12, like
+   every tool here; without the server use the CLI row below). It reads each provisioner-owned resource's live conditions and
    interprets them by the owning family's conventions, with a state per resource and the
    evidence it read. For ACK resources it also stamps `endpointOverride` on the diagnosis
    and adds an `endpoint provenance:` evidence line when the controller is configured for
    an endpoint other than AWS; that verdict describes the emulator or private endpoint, and
    your report must say so. A note reading `endpoint provenance unknown:` is missing
-   evidence, not a cloud verdict. A healthy Application with a latency alert calls for
+   evidence, not a cloud verdict. Build the hypothesis from each resource's `cause`:
+   its `class`, `owner` and `guidance`. `cause.controller` (namespace, `labelSelector` and
+   `window`) is the handle for that controller's logs on the observability server. Report
+   any `export` whose `written` is false. A `nextChecks` entry naming
+   `diagnose_controllers` cannot run in 1.12, which does not serve that tool: list it as
+   not run and say the account-wide scope is unconfirmed. A healthy Application with a latency alert calls for
    metrics and traces. Do not run every step below on every incident.
 3. **Metrics for the window**, when the symptom is latency, errors or saturation. Query
    for the handles' labels over the handles' window. Build selectors from the full identity
@@ -129,14 +142,16 @@ than assuming the cloud.
    and note the top failing span. Without a confirmed service, say traces are unavailable
    and move on.
 5. **Logs behind the span**, filtered by the log selector from your backend's appendix
-   and the failing target, from `window.from`. If `get_logs` returned a bounded tail and `truncated: true`, go to the
+   and the failing target, from `window.from`. If `get_logs` returned a bounded tail and `pods[].truncated` or `meta.truncated`
+   is true, go to the
    observability server rather than paging.
 6. **Managed resources through vela, cross-checks through Kubernetes** per the access
    policy. If you fall back to the Kubernetes server, write down why.
 7. **Correlate, then decide what you can claim.** Compare the revision's `appliedAt` with
    the first change in the evidence. If the timeline points at the deployment, fetch the
-   revision diff before saying so: `get_application` for the previous revision, then
-   `diff_application` with its spec against the current one. The diff is what turns "the
+   revision diff before saying so: call `diff_application` with the current document and
+   `revision: <name>-v<N-1>`, or read the previous revision's spec with the CLI row
+   below and diff it. The diff is what turns "the
    deployment coincided with the change" into "this field changed". Until you have it,
    the deployment is a hypothesis, not a cause.
 8. **Propose, do not perform, the remedy.** For a rollback, present the diff against the
@@ -192,14 +207,15 @@ the source of truth for pins.
 
 | Tool | CLI | Lost in the fallback |
 |---|---|---|
-| `get_platform_info` | `vela version`, `kubectl -n vela-system get deploy kubevela-vela-core -o jsonpath='{.spec.template.spec.containers[0].image}{"\n"}{.spec.template.spec.containers[0].args}'`, `kubectl version -o json`, `vela addon list` | Version-skew warnings |
-| `explain_application` | `vela status <name> -n <ns> --tree --detail`, `vela status <name> -n <ns> --pod`, then `kubectl get events -n <ns> --field-selector involvedObject.kind=<kind>,involvedObject.name=<name>` for each unhealthy resource the tree lists, with the kind taken from the tree so same-named objects of another kind do not mix in | Evidence list, unknowns, dependency ordering; you assemble the handles by hand and must say so |
-| `get_managed_resource` | `vela status --tree` to find the object, then `kubectl get <kind> <name> -n <ns> -o yaml` in the cluster it names, with secret values redacted before quoting | Managed-scope enforcement |
+| `get_platform_info` | `vela version`, `kubectl -n vela-system get deploy -l controller.oam.dev/name=vela-core -o jsonpath='{..image}'`, `kubectl -n vela-system get configmap kubevela-feature-gates -o yaml`, `kubectl version -o json`, `vela addon list` | Version-skew warnings, identity forwarding, the provisioner and its endpoint override |
+| `explain_application` | `vela status <name> -n <ns> --tree --detail`, `vela status <name> -n <ns> --pod`, `vela status <name> -n <ns> --dependencies`, then `kubectl get events -n <ns> --field-selector involvedObject.kind=<kind>,involvedObject.name=<name>` for each unhealthy resource the tree lists, with the kind taken from the tree so same-named objects of another kind do not mix in | Evidence list, findings and unknowns; you assemble the handles by hand and must say so |
+| `get_managed_resource` | `vela status --tree` to find the object, then `kubectl get <kind> <name> -n <ns> -o yaml` in the cluster it names, with secret values redacted before quoting | Managed-scope enforcement; Secret content withheld |
 | `diagnose_application` | `vela status <name> -n <ns> --tree --detail` to find each provisioner-owned resource, then `kubectl get <kind> <name> -n <ns> -o jsonpath='{.status.conditions}'` in the cluster it names; for endpoint provenance, under the recorded exception in access policy rule 2, `kubectl get deploy -A -l app.kubernetes.io/name=<service>-chart -o jsonpath='{range .items[*]}{.metadata.namespace}{"/"}{.metadata.name}{" "}{.spec.template.spec.containers[*].env[?(@.name=="AWS_ENDPOINT_URL")].value}{"\n"}{end}'`, which is the same label the server matches, across all namespaces; provenance is established only when exactly one Deployment named `ack-<service>...` is listed and its value is a literal, and is reported as unknown otherwise, including when the read is denied | Family interpretation, the Halted state and convergence-loop signature, the provenance stamp and its unknown state; you must apply the family's conventions by hand and say so |
-| `get_workflow` | `vela workflow status <name> -n <ns>` | None |
-| `get_logs` | `vela logs <name> -n <ns>` | Redaction and the truncation flag |
-| `get_application` for a previous revision | `vela revision list <name> -n <ns>` to find it, then `kubectl get applicationrevision <name>-v<N> -n <ns> -o jsonpath='{.spec.application}'` for that revision's Application spec | Envelope; the spec comes back as JSON, not the user's original YAML |
-| `diff_application` | `vela live-diff -f previous-revision.yaml` | Risk class and reasons |
+| `get_workflow` | `vela status <name> -n <ns>` for the workflow section, `vela workflow logs <name> -n <ns>` for step logs | Failed and suspended steps as fields, and the next command |
+| `get_logs` | `vela logs <name> -n <ns> --pod <pod> [--container <c>] [--cluster <c>]` | Bounded tail, `previous`, `sinceSeconds`, redaction and the truncation flag |
+| Previous revision's spec (no vela mcp tool) | `vela revision list <name> -n <ns>` to find it, then `vela live-diff <name> -n <ns> --revision <name>-v<N-1>,<name>-v<N>` to compare two revisions. A stored revision's `spec.application` is empty when revision compression is on, so do not read it with kubectl | Envelope |
+| `diff_application` | `vela live-diff <name> -n <ns> --revision <name>-v<N-1>` | Risk class, rules and the diff token |
+| `apply_application` | None for this skill: a human applies the rollback through the team's GitOps path or `vela up` | Diff token binding, mode policy and client confirmation |
 
 Third-party servers have no CLI equivalent in this table. Metrics, traces and log search
 need the observability server; without it, say that evidence is unavailable.

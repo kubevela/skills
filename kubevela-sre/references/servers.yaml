@@ -1,7 +1,7 @@
 # Third-party MCP servers the SRE skill is written against.
 #
-# This file is the source of truth for pins. `vela mcp setup` will embed a copy at release
-# time. A null `version` means the skill has not yet been evaluated against a pinned release
+# This file is the source of truth for pins. A future `vela mcp` command may embed a copy at
+# release time. A null `version` means the skill has not yet been evaluated against a pinned release
 # of that server; the appendices under ../servers/ were written from upstream documentation
 # on the `checked` date. Until a version is set here, client guidance must not instruct
 # users to pin, and the evaluation suite must not claim compatibility.

@@ -39,7 +39,7 @@ more privileged shell command, and human approval gates stay with humans. No ski
 ## Layout
 
 ```
-kubevela-developer/          Compose, validate and deploy Applications
+kubevela-application-developer/          Compose, validate and deploy Applications
   references/                Application spec and status shape, generated from the v1.11.0 CRD
 kubevela-sre/                Investigate incidents with vela, a read-only Kubernetes MCP and an observability MCP
   servers/                   Per-server tool appendices and identity mapping (grafana, datadog, kubernetes)

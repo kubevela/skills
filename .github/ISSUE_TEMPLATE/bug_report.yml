@@ -21,7 +21,7 @@ body:
       label: Affected area
       description: Which part of this repository does this affect? Pick the closest match.
       options:
-        - kubevela-developer skill
+        - kubevela-application-developer skill
         - kubevela-platform-engineer skill
         - kubevela-sre skill
         - kubevela-defkit-author skill

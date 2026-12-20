@@ -7,7 +7,7 @@ Install for every project:
 ```sh
 git clone https://github.com/kubevela/skills.git
 mkdir -p ~/.claude/skills
-for s in kubevela-developer kubevela-sre kubevela-platform-engineer kubevela-defkit-author; do
+for s in kubevela-application-developer kubevela-sre kubevela-platform-engineer kubevela-defkit-author; do
   ln -sfn "$PWD/skills/$s" ~/.claude/skills/$s
 done
 ```

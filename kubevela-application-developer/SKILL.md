@@ -1,5 +1,5 @@
 ---
-name: kubevela-developer
+name: kubevela-application-developer
 description: Compose, validate and deploy KubeVela Applications through the vela MCP tools or the vela CLI. Use when the user mentions KubeVela or an Application, when the repository or namespace already delivers through Applications, or when a new project starts on a cluster where KubeVela is installed. Do not use to change plain Kubernetes manifests or charts unless the user asks to migrate them.
 license: Apache-2.0
 metadata:

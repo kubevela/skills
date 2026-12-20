@@ -110,7 +110,7 @@ Every commit must carry a `Signed-off-by` line certifying you wrote the change a
 contribute it under the project license. Add it with `-s`:
 
 ```bash
-git commit -s -m "docs(kubevela-developer): state when to stop and ask"
+git commit -s -m "docs(kubevela-application-developer): state when to stop and ask"
 ```
 
 Without it the DCO check fails and the pull request cannot merge. For the full

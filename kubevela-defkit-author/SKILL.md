@@ -98,8 +98,8 @@ shape. Everything else that persists carries a named source or the user's answer
      expression, registered with `Helper(name, param)` and referenced with
      `.WithSchemaRef(name)` at every use, so the CUE carries one `#Shape`. **The helper
      holds the ELEMENT shape** (`Object`, never `Array`): the Array at each use site
-     supplies the `[...]` wrapper; an Array-built helper generates a list-of-lists that
-     passes validate-module and rejects every Application at admission (kubevela/kubevela#7570).
+     supplies the `[...]` wrapper. Before kubevela 1.12.0, which has the fix in
+     kubevela/kubevela#7693, an Array-built helper became a list-of-lists that rejected every Application.
    - **Defaults mirror the provider.** Where the service documents a default, state it
      with `.Default(...)` so `vela show` tells the truth; where the platform wants a
      safer opinion than the provider's, say so in the usage string — and for a

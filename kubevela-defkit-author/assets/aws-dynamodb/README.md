@@ -32,7 +32,7 @@ read as the boolean `false`.
 
 ## What it needs
 
-- KubeVela 1.11 or later.
+- KubeVela 1.12 or later.
 - The ACK DynamoDB controller. The parameters follow its `Table` CRD at release 1.16.0.
   Region and credentials come from the controller's configuration, not from parameters.
 

@@ -4,7 +4,7 @@ description: Compose, validate and deploy KubeVela Applications through the vela
 license: Apache-2.0
 metadata:
   version: "0.2.0"
-  kubevela: ">=1.11"
+  kubevela: ">=1.12"
   kep: design/vela-cli/kep-vela-mcp.md
 ---
 
@@ -38,7 +38,7 @@ order, and say which source you used when it matters.
 | Need | 1. Live, from the target | 2. Version-matched artifact | 3. Bundled snapshot |
 |---|---|---|---|
 | Application fields | `kubectl explain application.spec --recursive` and `kubectl explain application.status --recursive` against the target cluster | `charts/vela-core/crds/core.oam.dev_applications.yaml` in kubevela/kubevela at the tag from `get_platform_info` | `references/application-shape.md` |
-| Phase values for Applications and workflow steps | the live object for what is observed now (`get_application`, `get_workflow`); the schema only types these fields as strings | the constants in kubevela/kubevela at that tag: `apis/core.oam.dev/common/types.go` for Application phases, `api/v1alpha1/types.go` in kubevela/workflow for step phases | the values quoted in `references/application-shape.md` descriptions, where the CRD lists them |
+| Phase values for Applications and workflow steps | the live object for what is observed now (`get_application`, `get_workflow`); the schema only types these fields as strings | the constants in kubevela/kubevela at that tag: `apis/core.oam.dev/common/types.go` for Application phases, `api/v1alpha1/types.go` in kubevela/workflow for step phases | none; the snapshot types these phases as strings and lists only source phases |
 | Definition parameters, defaults, required fields | `describe_definition`, or `vela show <name>` | `vela-templates/definitions/internal/` at that tag for built-ins | none; definitions are always read live |
 | CLI flags and behaviour | `vela <command> --help` from the installed CLI | docs for the same minor version at kubevela.io | none |
 | Which features exist on this cluster | `get_platform_info` feature gates and version | release notes for that version | none |
@@ -103,10 +103,10 @@ If KubeVela is not installed, do not suggest installing it.
 ## Always, in this order
 
 0. **Know what is running.** Skip this offline. Otherwise, once per session, call
-   `get_platform_info` and note the
-   vela-core version, the feature gates and the cluster or context name. Mention them in
-   your first reply so the user can correct you if you are pointed at the wrong cluster.
-   If the server reports version skew, say so.
+   `get_platform_info` and note `velaCore`, `featureGates`, the `kubernetes` version of
+   each cluster and any `warnings`, such as version skew. It does not report a context
+   name: take that from your client configuration and say where it came from. Mention them
+   in your first reply so the user can correct you if you are pointed at the wrong cluster.
 1. **Discover before drafting.** Call `list_definitions`, then `describe_definition` for
    every component, trait, policy and workflow-step type you intend to use, including the
    steps of any explicit workflow you write. Use only parameters present in the returned
@@ -136,24 +136,36 @@ If KubeVela is not installed, do not suggest installing it.
    Compose connection strings from exported parts in the Application, not in the image:
    the kubelet expands `$(DB_HOST)` in an env value from entries declared earlier in the
    same list, so `jdbc:postgresql://$(DB_HOST):$(DB_PORT)/$(DB_NAME)` works on an image
-   with no shell.
-2. **Render before showing.** Call `dryrun_application` with the full Application. If it
-   returns field errors, fix them and call it again. Do not show the user YAML that has not
-   rendered cleanly, and report the render with the four-line status below.
-3. **Diff before applying.** Call `diff_application`. Present the change set per resource
-   and the risk class exactly as returned, including every reason listed. Never describe a
-   change as safe in your own words; quote the class.
+   with no shell. If the `EnableCelExpressions` gate is on and the Application opts in
+   with the annotation `app.oam.dev/cel-expressions: "true"`, KubeVela reads `$( )` as an
+   expression: write `$$(DB_HOST)` for the kubelet to see `$(DB_HOST)`.
+   `dryrun_application` reports a consumer without `dependsOn` in its `findings`; after
+   deploy, `vela status <name> -n <ns> --dependencies` shows each component's dependencies and
+   where each was declared.
+2. **Render before showing.** Call `dryrun_application` with the full Application and
+   `serverCheck: true` when a cluster is reachable and your identity may create the
+   rendered kinds; otherwise leave it off and report admission as not checked. If it returns field errors, fix them
+   and call it again. Do not show the user YAML that has not rendered cleanly, and report
+   the render with the five-line status below.
+3. **Diff before applying.** Call `diff_application`. Present the change set per resource,
+   `risk.class` and every entry of `risk.rules` (rule, class, evidence) exactly as
+   returned. Report components in `notRendered` as not covered by the diff, and list any
+   `runtimeInputs` and `ownershipPolicies`. Never describe a change as safe in your own
+   words; quote the class.
 4. **Stop.** Ask the user whether to go ahead with the apply in the mode that will be used.
    Do not call `apply_application` in the same turn as the diff, even if the user asked for
    a deploy up front. In `direct` mode this answer only decides whether to submit; the
    change itself is confirmed in the client's prompt in step 6, so say that the user will
    be asked again there.
 5. **Apply with the token.** `apply_application` requires the token from the diff you
-   showed. If the Application, the target or the context changed since, diff again first.
+   showed and the same document, byte for byte. The token expires 15 minutes after the
+   diff and works once. If the Application, the target or the context changed, or the
+   token expired or was used, diff again first.
 6. **Report the mode that was used.** In `gitops` mode, write the returned YAML to the
    delivery repository and open a pull request with the diff and risk class in its
-   description. In `gated` mode, give the exact resume command and say who can run it. In
-   `direct` mode the client shows the user a confirmation the server wrote from the diff;
+   description. vela-core 1.12 does not hold a change for approval, so a `gated` request,
+   the default, comes back as `gitops`; report the returned `mode` and every line of
+   `modeReasons`. In `direct` mode the client shows the user a confirmation the server wrote from the diff;
    never answer it, and never present the step 4 answer as a substitute for it. After acceptance,
    poll `get_application` and report health and the `endpoints` it lists. An endpoint
    marked `internal` is only reachable from inside the cluster; say so. If `unknowns`
@@ -165,14 +177,13 @@ If KubeVela is not installed, do not suggest installing it.
    the Application, rendered, diffed and applied through the same path as everything
    else, and removed through it afterwards. It proves reachability from the namespace,
    with the probe's own identity and settings, not the workload's; say so when you
-   report it. Wait for the Job to reach `Complete` and treat `Failed` as a failed probe
+   report it. Read the Job with `get_managed_resource` and its log with `get_logs`. Wait
+   for the Job to reach `Complete` and treat `Failed` as a failed probe
    before reading its log, since a Job retries and logs its failed attempts. Without a
    permitted write path, report the probe as unavailable rather than run it another way.
-   If the server refused `direct`,
-   whether because the client cannot prompt, the diff used local definitions, the render
-   writes outside the allowed namespaces, or the workflow runs steps the diff cannot see,
-   nothing was applied: say which, and offer `gitops`. If it downgraded a HIGH risk change to `gated`, report that mode and the
-   resume command.
+   If the server refused `direct`, nothing was applied: quote the reason it gave and
+   offer `gitops`. A HIGH risk change is never applied directly; it comes back as
+   `gitops` with the reason in `modeReasons`, so open the pull request.
 7. **Human approval gates stay with humans.** Never call `resume_workflow`,
    `suspend_workflow` or `terminate_workflow`, whether or not the user asks. Give the
    command and let a person run it. This rule is identical in every KubeVela skill.
@@ -190,9 +201,11 @@ Runtime health:             not checked (nothing applied)
 Deployment approval:        not requested | requested at <step>
 ```
 
-`vela dry-run --offline` and `dryrun_application` without a cluster skip Application
-validation and admission entirely, and the CLI dry-run evaluates only part of the
-workflow. A successful render therefore proves the templates produced objects. It does
+`dryrun_application` never validates the Application object itself, so report
+`Application validation: not performed` unless `vela dry-run` without `--offline` passed.
+Report `Target-cluster admission: checked` only for objects that `serverCheck` marked
+`accepted: true`. `vela dry-run --offline` skips Application validation and admission
+entirely, and the CLI dry-run evaluates only part of the workflow. A successful render therefore proves the templates produced objects. It does
 not prove the Application is valid, admissible, or that its workflow will run.
 
 ## When asked what the platform offers
@@ -231,8 +244,8 @@ each command gives you and, in the last column, which guarantee of the MCP path 
 
 | Tool | CLI | Lost in the fallback |
 |---|---|---|
-| `get_platform_info` | `vela version`, `vela addon list`, `kubectl version -o json`, `kubectl config current-context`, and for feature gates `kubectl -n vela-system get deploy kubevela-vela-core -o jsonpath='{.spec.template.spec.containers[0].image}{"\n"}{.spec.template.spec.containers[0].args}'` | Version-skew warnings; gates must be read from the `--feature-gates` argument |
-| `list_definitions` | `vela def list`, `vela components`, `vela traits`, `vela workflow` step types via `vela def list -t workflow-step` | None |
+| `get_platform_info` | `vela version`, `vela addon list`, `kubectl version -o json`, `kubectl config current-context`, the controller image with `kubectl -n vela-system get deploy -l controller.oam.dev/name=vela-core -o jsonpath='{..image}'`, and the effective feature gates with `kubectl -n vela-system get configmap kubevela-feature-gates -o yaml` | Version-skew warnings |
+| `list_definitions` | `vela def list`, `vela components`, `vela traits`, and workflow-step types via `vela def list -t workflow-step` | None |
 | `describe_definition` | `vela show <name>` | Current revision in the output |
 | `explain_definition` | `vela def get <name>` for the template, `kubectl get definitionrevisions -n vela-system \| grep <name>` for the revision history, then `vela dry-run --offline -d <def> -f sample.yaml` with a minimal Application for what it renders | Evidence list and consumer count; health rules must be read from the template |
 | `dryrun_application` | `vela dry-run -f app.yaml` (add `-d <dir>` for local definitions, `--offline` with no cluster) | With `--offline`: Application validation and admission |
@@ -240,7 +253,9 @@ each command gives you and, in the last column, which guarantee of the MCP path 
 | `apply_application` | See "CLI-assisted writes" | Token binding, mode policy, server-side authorization check |
 | `get_application` | `vela status <name> -n <ns>`, `vela status <name> --endpoint` | Envelope with `observedAt` and `source`; the correlation `handles` and `unknowns`. Endpoints stay available through `vela status <name> --endpoint` |
 | `explain_application` | `vela status <name> -n <ns> --tree --detail`, then `kubectl get events -n <ns> --field-selector involvedObject.kind=<kind>,involvedObject.name=<name>` for each unhealthy resource it lists, with the kind taken from the tree so same-named objects of another kind do not mix in; for anything beyond a first look, switch to the `kubevela-sre` skill | Evidence list, unknowns, dependency ordering and handles; say they were assembled by hand |
-| `get_workflow` | `vela workflow status <name> -n <ns>` | None |
+| `get_workflow` | `vela status <name> -n <ns>` for the workflow section, `vela workflow logs <name> -n <ns>` for step logs | The next-command field |
+| `get_managed_resource` | `vela status <name> -n <ns> --tree --detail` to find the object, then `kubectl get <kind> <name> -n <ns> -o yaml` in the cluster it names; for a Secret read only `-o jsonpath='{.metadata}'`, never its data | Managed-scope enforcement; Secret reads limited to metadata |
+| `get_logs` | `vela logs <name> -n <ns> --pod <pod>` | Bounded tail, redaction and the truncation flag |
 | `list_clusters`, `list_addons` | `vela cluster list`, `vela addon list` | None |
 
 ### CLI-assisted writes
@@ -270,6 +285,6 @@ You state the profile and the running version, list definitions, describe `webse
 it reports, dry-run again and report the five render lines, diff it, and reply with the
 YAML, the change set exactly as the diff returned it, the risk class and reasons exactly as
 returned, and the question "Deploy to dev?". Only after "yes" do you apply, and you report
-whichever mode the server actually used: the pull request you opened, the paused workflow
-and its resume command, or the live health and endpoints. Nothing in this example is a
+whichever mode the server actually used: the pull request you opened, or the live health
+and endpoints. Nothing in this example is a
 value to reproduce; the counts, class and mode come from the tool results every time.

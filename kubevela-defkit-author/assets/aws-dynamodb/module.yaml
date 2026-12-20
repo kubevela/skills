@@ -8,7 +8,7 @@ spec:
   maintainers:
     - name: Anoop Gopalakrishnan
       email: anoop2811@aol.in
-  minVelaVersion: v1.11.0
+  minVelaVersion: v1.12.0
   categories:
     - aws
     - cloud-resources

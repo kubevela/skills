@@ -17,9 +17,8 @@ each client's format.
 - The four skills work today in the CLI-assisted profile: the agent runs `vela` and
   `kubectl` and follows the same procedure. Each skill states which guarantees that
   profile lacks.
-- `vela mcp` is part of `vela` built from the `master` branch of
-  github.com/kubevela/kubevela with `make vela-cli`; `vela mcp config` prints a working
-  entry.
+- `vela mcp` ships in the `vela` CLI from KubeVela 1.12.0; `vela mcp config` prints a
+  working entry.
 - `../kubevela-sre/references/servers.yaml` records the date each appendix was checked;
   every `version` there is empty, so no server release is pinned. Install the current release of each server and check its tool
   names against the appendix.

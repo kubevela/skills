@@ -12,8 +12,8 @@ plain `vela` CLI through the CLI-assisted profile described below.
 
 ## Status
 
-- `vela mcp` is part of `vela` built from the `master` branch of
-  github.com/kubevela/kubevela. Tool names in these skills match it.
+- `vela mcp` ships in the `vela` CLI from KubeVela 1.12.0. Tool names in these skills
+  match that release, checked against its source code.
 - The skills are usable now in the CLI-assisted profile for everything KubeVela itself
   provides. The SRE skill's metrics, traces and log-search steps need an observability
   MCP server in every profile; there is no CLI substitute, and the skill says so. The
@@ -40,7 +40,7 @@ more privileged shell command, and human approval gates stay with humans. No ski
 
 ```
 kubevela-developer/          Compose, validate and deploy Applications
-  references/                Application spec and status shape, generated from the v1.11.0 CRD
+  references/                Application spec and status shape, generated from the v1.12.0 CRD
 kubevela-sre/                Investigate incidents with vela, a read-only Kubernetes MCP and an observability MCP
   servers/                   Per-server tool appendices and identity mapping (grafana, datadog, kubernetes)
   references/                Status shapes generated from the CRDs; servers.yaml with pins and check dates

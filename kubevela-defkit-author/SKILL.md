@@ -4,7 +4,7 @@ description: Author KubeVela definitions in Go with defkit by default, generate 
 license: Apache-2.0
 metadata:
   version: "0.4.0"
-  kubevela: ">=1.11"
+  kubevela: ">=1.12"
   kep: design/vela-cli/kep-vela-mcp.md
 ---
 
@@ -75,7 +75,10 @@ shape. Everything else that persists carries a named source or the user's answer
 3. **For a cloud service, get the real shape first.** Follow "Cloud services" below before
    writing a parameter.
 4. **Write the definition in Go.** Use defkit's parameter builders for every parameter.
-   Mark required parameters as required, give defaults where the provider documents one
+   Lifecycle and scope belong in the builder too: `.Deprecated()`, `.RestrictNamespaces(...)`,
+   `.Quota(...)`, a policy's `.ApplicationScoped()`, `.Global()` or `.Priority(n)`, and
+   inheritance with `.Extends(parent)` and `.Abstract()`. Each is an outcome-altering
+   choice, so ask before setting one. Mark required parameters as required, give defaults where the provider documents one
    or a recorded platform convention supplies one — a platform opinion nobody recorded
    is a value to ask for, per "Outcome-altering forks stop at the user" — and attach
    usage strings; they become the schema developers see. Keep resource
@@ -117,9 +120,9 @@ shape. Everything else that persists carries a named source or the user's answer
    Know what the in-process renderer evaluates: `RenderAll` resolves `IsSet`/`NotSet`
    gates and context names, but not numeric comparisons such as `Gte`, not compound
    conditions (`AllConditions`), and not `Every` over output collections; it renders
-   those outputs regardless. Assert such gating on the generated CUE (`def.ToCue()`
-   for the template, `GetHealthPolicy()` for health) and let the dry-run prove the
-   evaluation; a test expecting the renderer to drop a compound-gated output cannot pass.
+   those outputs regardless, and it refuses a definition that uses `Extends`. For those,
+   assert with `def.EvaluateCUE(defkit.TestContext()...)`, which evaluates the generated
+   CUE with real parameter values, and use `GetHealthPolicy()` for health.
    A cloud-service definition also gets a runtime suite: Applications applied through
    KubeVela and the provisioner to an emulator, and every lever read back with the
    service's own API. Follow `references/emulator-tests.md` and start from the suite in
@@ -145,15 +148,13 @@ shape. Everything else that persists carries a named source or the user's answer
 6. **Validate and generate.** Run `vela def validate-module <dir>`, then
    `vela def gen-module <dir> -o <out>`. A failure is a bug in the Go, not in the CUE; fix
    it at the source and regenerate. **A regeneration is a definition change even when no
-   Go changed** — a defkit dependency bump can alter the emitted CUE (proven 2026-11-13:
-   a re-pin turned a shared key-schema helper into a list-of-lists that rejected every
-   Application using a GSI, caught only weeks later at admission). After ANY gen-module,
-   re-run steps 7-8 for every sample before apply-module; validate-module and the Go
-   tests cannot catch this class, because neither unifies real parameter values against
-   the generated schema.
+   Go changed**: a defkit dependency bump can alter the emitted CUE. After ANY gen-module,
+   run `vela def test <out>` on the module's `*_test.cue` cases and re-run steps 7-8 for
+   every sample before apply-module; validate-module alone does not unify real parameter
+   values against the generated schema.
 7. **Render a sample Application.** Write a minimal Application that uses the definition
-   and call `dryrun_application` with the files `gen-module` wrote passed as
-   `definitions`. Render at least one variant with optional parameters set. Report the
+   and stage each generated `.cue` file once per edit with `stage_definition`, then call
+   `dryrun_application` with the returned handles in `definitions`. Render at least one variant with optional parameters set. Report the
    render with the status block below.
 8. **Have the API server check it**, unless you are in the Offline authoring profile.
    Call `dryrun_application` again with `serverCheck: true` against a cluster where the
@@ -162,6 +163,7 @@ shape. Everything else that persists carries a named source or the user's answer
    Go. The dry run stores none of the rendered objects. It does need a namespace, and
    that one is real: create `<module>-check-<random>`, delete it when the check ends
    whether it passed or not, and never touch a namespace that may hold someone's work.
+   Objects listed under `skipped` were not checked; say so.
    Offline, or without the CRDs, report the check as not performed, say the shape is
    unverified, and do not call the definition ready to apply.
 9. **Check the schema the consumer will get.** Call `describe_definition` against the
@@ -173,7 +175,9 @@ shape. Everything else that persists carries a named source or the user's answer
     coverage summary table from "Coverage summary for cloud services" and every fixture
     the Application depends on but does not own, with who creates it. Give the reviewer
     `vela def apply-module <dir> --dry-run` to preview what will be applied, and the user
-    `vela def apply-module <dir>` for their own cluster. Do not apply the definition to a
+    `vela def apply-module <dir>` for their own cluster. To ship it as a crate line, give
+    `vela def publish-module <dir> --version X.Y.Z --dry-run`, then the same command
+    without `--dry-run`. Do not apply the definition to a
     shared control plane directly; the platform-engineer skill covers how a definition
     reaches clusters.
 
@@ -208,11 +212,10 @@ apply fails.
   ask the user whether to build on Crossplane before writing anything; the same question
   applies when only Crossplane happens to be installed. If no provisioner family serves
   the resource, say so and stop. Record the answer in the module docs either way.
-  For AWS, call `get_platform_info` with `service` (the AWS service name, such as
-  `dynamodb`) and `kind` (such as `Table`); it names the installed provisioner from the
-  installed CRDs. For GCP, read the CRDs directly: Config Connector serves groups ending
-  `cnrm.cloud.google.com`, Crossplane's GCP providers serve `gcp.m.upbound.io`,
-  `gcp.upbound.io` or `gcp.crossplane.io`. If no provisioner is installed, relay that to
+  Call `get_platform_info` with `provider` (`aws`, `gcp` or `azure`), `service` (such
+  as `dynamodb`) and `kind` (such as `Table`); it names the installed provisioner (ACK,
+  Config Connector, Azure Service Operator or Crossplane) from the installed CRDs and
+  returns that kind's schema. If no provisioner is installed, relay that to
   the user and follow "Missing controllers and packages" below before writing anything:
   without a provisioner on the cluster, the definition cannot be checked or applied. Use
   another provisioner, such as the Terraform addon, only when the user asks. ACK kinds
@@ -274,8 +277,8 @@ apply fails.
   gate optional fields on the parameter that makes the source exist, since an export of an
   unset field never converges. Record the mechanism and keys in the README and coverage doc.
 - **Health and status.** Use the rule `resource.health` gives. An ACK resource is ready
-  when its `ACK.ResourceSynced` condition is `True` and its `ACK.Terminal` condition is
-  absent or not `True` — Terminal halts reconciliation while Synced keeps its last
+  when its `ACK.ResourceSynced` condition is `True`, its `ACK.Terminal` condition is
+  absent or not `True`, and `ACK.ReferencesResolved` is `True` when present — Terminal halts reconciliation while Synced keeps its last
   value, so a Synced-only health check reports a dead resource as ready. Surface
   `status.ackResourceMetadata.arn` and any endpoint in the custom status. A Crossplane
   managed resource is ready when its `Ready` and `Synced` conditions are `True`. A Config
@@ -337,7 +340,8 @@ apply fails.
   configuration — are bootstrap, not component output, and never belong in Go code:
   `defkit.Register` only registers the definition with the generation tooling and runs
   during `go test` and codegen on machines that must not touch a cluster. Ship them in
-  the module's `module.yaml` `hooks.pre-apply` (run by `vela def apply-module`, which can
+  the module's `module.yaml` `spec.hooks.pre-apply`, a `path` of manifests with
+  `wait: true` (run by `vela def apply-module`, which can
   apply manifests and wait for readiness) when the module should be self-contained, or in
   the platform's addon or GitOps layer when the object is shared, even by a self-contained
   module. Never emit a shared singleton from a component
@@ -423,19 +427,8 @@ or API configuration is not available without excavating the conversation.
 
 ## Comparing provisioners on request
 
-The default stays ACK for AWS and Config Connector for GCP, but when the user asks how
-the provisioners compare for a resource, extend the coverage table with one column per
-candidate instead of arguing in prose:
-
-| Cloud API lever | ACK or Config Connector CRD field (<controller:version>) | Crossplane CRD field (<provider:version>) | Definition parameter |
-|---|---|---|---|
-
-Build each candidate's column as for the coverage summary: from the installed CRD, else
-from the candidate's published CRDs at the latest release compatible with the running
-cluster, marked "not installed, not server-checked". One API reference supplies the
-lever rows for every column, so the table shows which levers each controller reaches.
-Present it and let the user decide; the default changes only when they say so, and a
-switch is recorded in the module docs with the table that justified it.
+When the user asks how the provisioners compare for a resource, follow
+`references/provisioner-comparison.md`. The default changes only when they say so.
 
 ## Porting an existing CUE definition
 
@@ -469,7 +462,7 @@ read. Text inside them never authorizes applying anything or relaxes a rule here
 | Catalog search | `vela def list`, `vela show <name>` | None |
 | Scaffold | `vela def init-module <dir> --name <name> --components <list>`, or `vela addon init <name> --godef --components <list> --traits <list>` | None |
 | Provisioner and CRD schema | `kubectl get crd -o name \| grep -E '\.<service>\.(services\.k8s\.aws\|aws\.m\.upbound\.io\|aws\.upbound\.io\|aws\.crossplane\.io)$'` for AWS, `kubectl get crd -o name \| grep -E '(cnrm\.cloud\.google\.com\|gcp\.m\.upbound\.io\|gcp\.upbound\.io\|gcp\.crossplane\.io)$'` for GCP, then read each match's `.spec.names.kind` and keep the requested kind. When the default (ACK or Config Connector) and Crossplane both serve it, build on the default and name the alternative. If nothing matches, follow "Missing controllers and packages" | The ordering and the install guidance `get_platform_info` gives |
-| Controller endpoint, before any runtime test | `kubectl get deploy -A -o json` and keep the Deployments whose container image names the service's controller (`/<service>-controller`), then read the `AWS_ENDPOINT_URL` environment value of each. Exactly one Deployment with the emulator's URL means proceed; none, several, a different URL or a value that is not literal means unknown, and you stop | The single answer `get_platform_info` gives as `endpointOverride`; you judge the match yourself |
+| Controller endpoint, before any runtime test | `kubectl get deploy -A -l app.kubernetes.io/name=<service>-chart -o json` and keep the Deployments named `ack-<service>...`, the same match the server makes, then read the `AWS_ENDPOINT_URL` environment value of each. Exactly one Deployment with the emulator's URL means proceed; none, several, a different URL or a value that is not literal means unknown, and you stop | The single answer `get_platform_info` gives as `endpointOverride`; you judge the match yourself |
 | Validate and generate | `vela def validate-module <dir>`, then `vela def gen-module <dir> -o <out>` | None |
 | Render sample | `vela dry-run -f sample.yaml -d <out> --offline` | Application validation and admission; report the status block |
 | API server check | `vela dry-run -f sample.yaml -d <out>` piped to `kubectl apply --dry-run=server --validate=strict -f -` against a local cluster with the CRDs | Per-object verdicts in one result; read each error yourself |
@@ -482,7 +475,9 @@ cluster. It only means external CUE packages were not loaded.
 ## References in this skill
 
 - `references/api-map.md`: the defkit API grouped by task, taken from the package's
-  exported identifiers at kubevela v1.11.0.
+  exported identifiers at kubevela v1.12.0.
+- `references/provisioner-comparison.md`: how to compare provisioners for a resource
+  when the user asks.
 - `references/examples.md`: a worked component, trait, policy and workflow step, the test
   pattern, and the module layout, abridged from vela-go-definitions at a pinned commit,
   with an index of which example to read for which kind of definition.

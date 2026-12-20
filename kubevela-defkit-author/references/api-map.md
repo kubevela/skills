@@ -1,7 +1,7 @@
 # defkit API map
 
-Source: `github.com/oam-dev/kubevela/pkg/definition/defkit` at kubevela v1.11.0, read from
-the package source on 2026-10-13. This is a map, not the reference: for any signature,
+Source: `github.com/oam-dev/kubevela/pkg/definition/defkit` at kubevela v1.12.0, read from
+the package source on 2026-12-20. This is a map, not the reference: for any signature,
 run `go doc github.com/oam-dev/kubevela/pkg/definition/defkit <Name>` against the version
 in your module's `go.mod`. Names here were taken from the exported identifiers, not from
 memory. If a name below does not exist in your version, trust `go doc`.
@@ -15,7 +15,7 @@ memory. If a name below does not exist in your version, trust `go doc`.
 | A policy | `defkit.NewPolicy(name)` | `.Description()`, `.Params(...)`, `.Helper(name, param)`, optional `.Template(func(pt *defkit.PolicyTemplate))` with `pt.Set(name, value)`, `.ManageHealthCheck()` |
 | A workflow step | `defkit.NewWorkflowStep(name)` | `.Description()`, `.Category(c)`, `.WithImports("vela/builtin", ...)`, `.Params(...)`, `.Template(func(tpl *defkit.WorkflowStepTemplate))` |
 | Registration | `defkit.Register(def)` in `init()` | `defkit.All()`, `defkit.Components()`, `defkit.Count()`, `defkit.Clear()` for tooling and tests |
-| Output | `def.ToCue()`, `def.ToYAML()`, `def.ToParameterSchema()` | Generation is normally done by the module's `cmd/defkit generate`, not by hand |
+| Output | `def.ToCue()`, `def.ToYAML()`, `def.ToParameterSchema()` | Generation is normally done by `vela def gen-module`, which runs the module's `cmd/register`, not by hand |
 | Escape hatch | `.RawCUE(cue)`, `.WithImports(...)`, trait `.TemplateBlock(cue)` | Only for CUE the builders cannot express; say why in a comment |
 | Placement | `.RunOn(conditions...)`, `.NotRunOn(conditions...)` from the `placement` subpackage | Validated at `Register`; conflicting conditions panic |
 
@@ -93,10 +93,8 @@ examples file shows this pattern.
 - Health over auxiliary outputs: `.Every(defkit.OutputsWithPrefix(prefix), func(o *defkit.HealthScope) defkit.HealthExpression)`
   applies a rule to each output whose name starts with `prefix`, with `.AllowEmpty()`
   when there may be none; `.At(ref)` scopes a rule to one named output. The in-process
-  renderer does not evaluate `Every`; assert the generated CUE from `GetHealthPolicy()`.
-  Every name in this section was confirmed with `go doc` on 2026-11-25 at kubevela
-  `v1.12.0-alpha.1.0.20261117213226-d1dda0425c82`, the version `assets/aws-dynamodb`
-  pins; the rest of this map is the v1.11.0 snapshot named at the top.
+  renderer does not evaluate `Every`; assert the generated CUE from `GetHealthPolicy()`,
+  or evaluate it with `EvaluateCUE` (see Testing).
 - Expressions: `defkit.StatusEq(a, b)`, `defkit.StatusOr(...)`, `defkit.HealthPolicy(expr)`,
   `defkit.CustomStatusExpr(expr)`. Pass the built string to `.HealthPolicy()` or
   `.CustomStatus()` on the definition.
@@ -109,8 +107,9 @@ examples file shows this pattern.
 - `tpl.PatchStrategy(strategy)` sets the strategy on the whole patch block; `retainKeys`
   and `replace` are the ones the merge engine recognises. `open` is emitted by one code
   path but is not implemented by the engine, so do not rely on it.
-- Container-targeted patches: `defkit.PatchContainer`-style helpers in `patch_container.go`
-  match containers by name and apply fields; read `go doc` for the current builder.
+- Container-targeted patches: `tpl.UsePatchContainer(defkit.PatchContainerConfig{...})`
+  with fields built by `defkit.PatchField(name)` or `defkit.PatchFields(...)` match
+  containers by name and apply fields; read `go doc` for the current builder.
 
 ## Workflow steps
 
@@ -124,10 +123,37 @@ examples file shows this pattern.
 
 - `def.Render(defkit.TestContext().WithName(n).WithParam(k, v)...)` returns a
   `*RenderedResource` with `.APIVersion()`, `.Kind()`, `.Get(path)`, `.Data()`;
-  `def.RenderAll(...)` returns every output. `defkit.SkipCompile()` is a render option.
+  `def.RenderAll(...)` returns every output. Both compile the generated CUE by default;
+  `defkit.SkipCompile()` turns that off. `Render` refuses a definition that uses `Extends`.
+- `def.EvaluateCUE(defkit.TestContext()...)` on a component returns `*EvaluatedOutputs`
+  (`Primary`, `Auxiliary`) evaluated with real CUE semantics: defaults, validators,
+  references, comprehensions and compound conditions the in-process renderer skips.
+  `defkit.ValidateGeneratedCUE(def)` only compiles the generated CUE.
 - Direct template execution: `tpl := defkit.NewTemplate(); def.GetTemplate()(tpl)` then
   `tpl.GetOutput()`, `tpl.GetOutputs()`, `tpl.GetPatch()`.
 - Gomega matchers in `pkg/definition/defkit/testing/matchers`: `BeDeployment()`,
   `BeService()`, `BeConfigMap()`, `BeSecret()`, `BeIngress()`, `BeResourceOfKind(kind)`,
   `HaveAPIVersion(v)`, `HaveSetOp(path)`, `HaveOpCount(n)`, `HaveParamNamed(name)`,
   `BeRequired()`, `BeOptional()`, `HaveDefaultValue(v)`, `HaveDescription(s)`.
+
+## Lifecycle, scope and inheritance (new in v1.12)
+
+Each of these changes who may use a definition or what it renders, so ask the user
+before setting one.
+
+- Deprecation: `.Deprecated()` on every definition kind.
+- Namespace restrictions: `.RestrictNamespaces(names...)` on every kind, and
+  `.RestrictNamespaceSelector(defkit.MatchLabels(map))`.
+- Quotas, on components and traits: `.Quota(defkit.QuotaFor(...).Limit(n))`, with
+  `QuotaForSelector`, `DefaultQuota()` and `.Warn(n)` for a soft limit.
+- Policy scope: `.ApplicationScoped()`, `.Global()` and `.Priority(n)` on a
+  `PolicyDefinition`.
+- Inheritance (needs `EnableDefinitionInheritance`): `.Extends(parent)` and `.Abstract()`
+  on components and traits, `defkit.ComponentRef(name)` or `TraitRef(name)` with
+  `.WithCUE(src)` for a built-in parent, `tpl.Super()`, `defkit.SuperOutput(path)`,
+  `tpl.DropOutput(...)`, `tpl.RequireOutput(...)`, and `Final(path)` on a resource to stop
+  a child overriding a field.
+- Source definitions: `defkit.NewSource(name)` with `.StorageTTL(...)` and
+  `.OnStaleFailure(...)`.
+- Parameters: `MapParam.OfObject(...)` and `.OfSchemaRef(name)`; `StringParam.NotMatches`
+  and `RegexNotMatch` for negative patterns.

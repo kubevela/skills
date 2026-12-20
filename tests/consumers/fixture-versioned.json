@@ -1,0 +1,28 @@
+{
+  "items": [
+    {
+      "metadata": {"name": "floating", "namespace": "dev"},
+      "spec": {"components": [{"name": "a", "type": "bucket"}]}
+    },
+    {
+      "metadata": {"name": "major-range", "namespace": "dev", "annotations": {"app.oam.dev/autoUpdate": "true"}},
+      "spec": {"components": [{"name": "a", "type": "bucket@v1"}]}
+    },
+    {
+      "metadata": {"name": "minor-range", "namespace": "dev"},
+      "spec": {"components": [{"name": "a", "type": "bucket@v1.2"}]}
+    },
+    {
+      "metadata": {"name": "exact", "namespace": "prod"},
+      "spec": {"components": [{"name": "a", "type": "bucket@v1.2.3"}]}
+    },
+    {
+      "metadata": {"name": "other-major", "namespace": "prod"},
+      "spec": {"components": [{"name": "a", "type": "bucket@v2"}]}
+    },
+    {
+      "metadata": {"name": "workflow-ref", "namespace": "ops"},
+      "spec": {"components": [{"name": "a", "type": "worker"}], "workflow": {"ref": "shared-release"}}
+    }
+  ]
+}

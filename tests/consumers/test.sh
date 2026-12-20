@@ -47,7 +47,7 @@ check "an exact @vX.Y.Z reference is insulated" \
 check "without --release a major range counts as affected" \
   "$(jq -r '.consumers[] | select(.app=="major-range") | .refs[0].resolution' <<< "$v")" "range"
 check "without --release every range consumer is affected" \
-  "$(jq -r '.summary.affected' <<< "$v")" "4"
+  "$(jq -r '.summary.affected' <<< "$v")" "5"
 r="$(bash "$script" bucket --from-file "$vfix" --spec-version 1.2.3 --release 1.3.0 --json)"
 check "a 1.3.0 release reaches @v1" \
   "$(jq -r '.consumers[] | select(.app=="major-range") | .affected' <<< "$r")" "true"
@@ -59,12 +59,17 @@ check "counts affected consumers that auto-update" \
   "$(jq -r '.summary.autoUpdateAffected' <<< "$r")" "1"
 check "lists an Application whose workflow is a separate object" \
   "$(jq -r '.unresolvedWorkflowRefs[0].workflowRef' <<< "$r")" "shared-release"
+check "an Application with direct references and a referenced workflow is still unresolved" \
+  "$(jq -r '[.unresolvedWorkflowRefs[] | select(.app=="direct-and-ref")] | length' <<< "$r")" "1"
 check "a referenced workflow makes the inventory incomplete" \
   "$(jq -r '.summary.complete' <<< "$r")" "false"
 check "on an unversioned definition @vN is a revision pin" \
   "$(bash "$script" bucket --from-file "$vfix" --spec-version "" --json | jq -r '.consumers[] | select(.app=="major-range") | .refs[0].resolution')" "revision"
+crate_fixture="$(mktemp)"
+trap 'rm -f "$crate_fixture"' EXIT
+jq -n '{items: [{metadata: {name: "crate-user", namespace: "dev"}, spec: {components: [{name: "a", type: "aws-s3/v1/bucket"}]}}]}' > "$crate_fixture"
 check "matches a crate type written with slashes" \
-  "$(jq -n '{items: [{metadata: {name: "crate-user", namespace: "dev"}, spec: {components: [{name: "a", type: "aws-s3/v1/bucket"}]}}]}' > "${TMPDIR:-/tmp}/crate-fixture.json"; bash "$script" aws-s3-v1-bucket --from-file "${TMPDIR:-/tmp}/crate-fixture.json" --json | jq -r '.summary.discovered')" "1"
+  "$(bash "$script" aws-s3-v1-bucket --from-file "$crate_fixture" --json | jq -r '.summary.discovered')" "1"
 check "rejects a partial --release" \
   "$(bash "$script" bucket --from-file "$vfix" --release 1.3 --json >/dev/null 2>&1; echo $?)" "2"
 

@@ -34,8 +34,8 @@ evaluation rules. Where a document seems to say otherwise, this section wins.
    handles, and recorded in your report as a fallback with the reason. One recorded
    exception: to establish endpoint provenance when `diagnose_application` is
    unavailable, you may read the provisioner controller's Deployment in whichever
-   namespace it runs, found by label as the CLI fallback describes, and nothing else
-   there. Record that read and its namespace in the report as a fallback.
+   namespace it runs, found by the label `app.kubernetes.io/name=<service>-chart`, and
+   nothing else there. Record that read and its namespace in the report as a fallback.
 3. **Never mutate through the Kubernetes server.** The reference configuration runs it in
    true read-only mode, not merely non-destructive. If a write tool is present, the setup
    is wrong; say so and do not use it.
@@ -150,8 +150,8 @@ than assuming the cloud.
 7. **Correlate, then decide what you can claim.** Compare the revision's `appliedAt` with
    the first change in the evidence. If the timeline points at the deployment, fetch the
    revision diff before saying so: call `diff_application` with the current document and
-   `revision: <name>-v<N-1>`, or read the previous revision's spec with the CLI row
-   below and diff it. The diff is what turns "the
+   `revision: <name>-v<N-1>`; without the server, `vela live-diff <name> -n <ns>
+   --revision <name>-v<N-1>,<name>-v<N>` compares the two revisions directly. The diff is what turns "the
    deployment coincided with the change" into "this field changed". Until you have it,
    the deployment is a hypothesis, not a cause.
 8. **Propose, do not perform, the remedy.** For a rollback, present the diff against the
@@ -209,7 +209,7 @@ the source of truth for pins.
 |---|---|---|
 | `get_platform_info` | `vela version`, `kubectl -n vela-system get deploy -l controller.oam.dev/name=vela-core -o jsonpath='{..image}'`, `kubectl -n vela-system get configmap kubevela-feature-gates -o yaml`, `kubectl version -o json`, `vela addon list` | Version-skew warnings, identity forwarding, the provisioner and its endpoint override |
 | `explain_application` | `vela status <name> -n <ns> --tree --detail`, `vela status <name> -n <ns> --pod`, `vela status <name> -n <ns> --dependencies`, then `kubectl get events -n <ns> --field-selector involvedObject.kind=<kind>,involvedObject.name=<name>` for each unhealthy resource the tree lists, with the kind taken from the tree so same-named objects of another kind do not mix in | Evidence list, findings and unknowns; you assemble the handles by hand and must say so |
-| `get_managed_resource` | `vela status --tree` to find the object, then `kubectl get <kind> <name> -n <ns> -o yaml` in the cluster it names, with secret values redacted before quoting | Managed-scope enforcement; Secret content withheld |
+| `get_managed_resource` | `vela status --tree` to find the object, then `kubectl get <kind> <name> -n <ns> -o yaml` in the cluster it names; for a Secret read only `-o jsonpath='{.metadata}'`, never its data | Managed-scope enforcement; Secret content withheld |
 | `diagnose_application` | `vela status <name> -n <ns> --tree --detail` to find each provisioner-owned resource, then `kubectl get <kind> <name> -n <ns> -o jsonpath='{.status.conditions}'` in the cluster it names; for endpoint provenance, under the recorded exception in access policy rule 2, `kubectl get deploy -A -l app.kubernetes.io/name=<service>-chart -o jsonpath='{range .items[*]}{.metadata.namespace}{"/"}{.metadata.name}{" "}{.spec.template.spec.containers[*].env[?(@.name=="AWS_ENDPOINT_URL")].value}{"\n"}{end}'`, which is the same label the server matches, across all namespaces; provenance is established only when exactly one Deployment named `ack-<service>...` is listed and its value is a literal, and is reported as unknown otherwise, including when the read is denied | Family interpretation, the Halted state and convergence-loop signature, the provenance stamp and its unknown state; you must apply the family's conventions by hand and say so |
 | `get_workflow` | `vela status <name> -n <ns>` for the workflow section, `vela workflow logs <name> -n <ns>` for step logs | Failed and suspended steps as fields, and the next command |
 | `get_logs` | `vela logs <name> -n <ns> --pod <pod> [--container <c>] [--cluster <c>]` | Bounded tail, `previous`, `sinceSeconds`, redaction and the truncation flag |

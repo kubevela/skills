@@ -73,12 +73,19 @@ if [ "$spec_version_set" -eq 0 ]; then
       component) kinds="componentdefinition" ;; trait) kinds="traitdefinition" ;;
       policy) kinds="policydefinition" ;; workflow-step) kinds="workflowstepdefinition" ;;
     esac
+    found=0
     for k in $kinds; do
       if v="$(kubectl get "$k" "$name" -n vela-system -o jsonpath='{.spec.version}' 2>/dev/null)"; then
         spec_version="$v"
+        found=1
         break
       fi
     done
+    if [ "$found" -eq 0 ]; then
+      echo "could not read $name in vela-system to learn whether it sets spec.version, which decides what @v means;" >&2
+      echo "pass --spec-version with its value, or --spec-version \"\" for an unversioned definition" >&2
+      exit 2
+    fi
   fi
 fi
 versioned=false
@@ -155,7 +162,7 @@ rows="$(jq -c --arg name "$name" --arg kind "$kind" --argjson versioned "$versio
 ' <<< "$apps")"
 
 consumers="$(jq -s 'map(select((.refs | length) > 0))' <<< "$rows")"
-workflow_refs="$(jq -s 'map(select(.workflowRef != null and (.refs | length) == 0) | {ns, app, workflowRef})' <<< "$rows")"
+workflow_refs="$(jq -s 'map(select(.workflowRef != null) | {ns, app, workflowRef})' <<< "$rows")"
 unreadable_json="$(printf '%s\n' "${unreadable[@]:-}" | jq -R . | jq -s 'map(select(length>0))')"
 
 if [ "$as_json" -eq 1 ]; then

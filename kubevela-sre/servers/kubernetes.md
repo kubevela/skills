@@ -62,8 +62,8 @@ Quoted from the SRE skill so this file is complete on its own:
    handles, and recorded in your report as a fallback with the reason. One recorded
    exception: to establish endpoint provenance when `diagnose_application` is
    unavailable, you may read the provisioner controller's Deployment in whichever
-   namespace it runs, found by label as the CLI fallback describes, and nothing else
-   there. Record that read and its namespace in the report as a fallback.
+   namespace it runs, found by the label `app.kubernetes.io/name=<service>-chart`, and
+   nothing else there. Record that read and its namespace in the report as a fallback.
 3. **Never mutate through the Kubernetes server.** The reference configuration runs it in
    true read-only mode, not merely non-destructive. If a write tool is present, the setup
    is wrong; say so and do not use it.

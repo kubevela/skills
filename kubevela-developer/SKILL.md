@@ -140,10 +140,11 @@ If KubeVela is not installed, do not suggest installing it.
    with the annotation `app.oam.dev/cel-expressions: "true"`, KubeVela reads `$( )` as an
    expression: write `$$(DB_HOST)` for the kubelet to see `$(DB_HOST)`.
    `dryrun_application` reports a consumer without `dependsOn` in its `findings`; after
-   deploy, `vela status <name> --dependencies` shows each component's dependencies and
+   deploy, `vela status <name> -n <ns> --dependencies` shows each component's dependencies and
    where each was declared.
 2. **Render before showing.** Call `dryrun_application` with the full Application and
-   `serverCheck: true` when a cluster is reachable. If it returns field errors, fix them
+   `serverCheck: true` when a cluster is reachable and your identity may create the
+   rendered kinds; otherwise leave it off and report admission as not checked. If it returns field errors, fix them
    and call it again. Do not show the user YAML that has not rendered cleanly, and report
    the render with the five-line status below.
 3. **Diff before applying.** Call `diff_application`. Present the change set per resource,
@@ -253,7 +254,7 @@ each command gives you and, in the last column, which guarantee of the MCP path 
 | `get_application` | `vela status <name> -n <ns>`, `vela status <name> --endpoint` | Envelope with `observedAt` and `source`; the correlation `handles` and `unknowns`. Endpoints stay available through `vela status <name> --endpoint` |
 | `explain_application` | `vela status <name> -n <ns> --tree --detail`, then `kubectl get events -n <ns> --field-selector involvedObject.kind=<kind>,involvedObject.name=<name>` for each unhealthy resource it lists, with the kind taken from the tree so same-named objects of another kind do not mix in; for anything beyond a first look, switch to the `kubevela-sre` skill | Evidence list, unknowns, dependency ordering and handles; say they were assembled by hand |
 | `get_workflow` | `vela status <name> -n <ns>` for the workflow section, `vela workflow logs <name> -n <ns>` for step logs | The next-command field |
-| `get_managed_resource` | `vela status <name> -n <ns> --tree --detail` to find the object, then `kubectl get <kind> <name> -n <ns> -o yaml` in the cluster it names, with secret values redacted before quoting | Managed-scope enforcement; Secret reads limited to metadata |
+| `get_managed_resource` | `vela status <name> -n <ns> --tree --detail` to find the object, then `kubectl get <kind> <name> -n <ns> -o yaml` in the cluster it names; for a Secret read only `-o jsonpath='{.metadata}'`, never its data | Managed-scope enforcement; Secret reads limited to metadata |
 | `get_logs` | `vela logs <name> -n <ns> --pod <pod>` | Bounded tail, redaction and the truncation flag |
 | `list_clusters`, `list_addons` | `vela cluster list`, `vela addon list` | None |
 
